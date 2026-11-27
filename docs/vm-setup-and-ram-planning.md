@@ -113,7 +113,7 @@ Rather than a full step-by-step walkthrough (each hypervisor has great official 
 - Download: [ubuntu.com/download/desktop](https://ubuntu.com/download/desktop) — LTS version
 - Standard desktop install is fine
 - This VM needs to sit on the same virtual network as your other VMs so Suricata can sniff their traffic
-- In VMware: use **NAT** or **Host-Only** adapter — same for all VMs
+- In VMware: use the **NAT** adapter for all VMs (NAT = network address translation: the VMs share one private network and reach the internet through the host)
 
 ---
 
@@ -137,7 +137,7 @@ Rather than a full step-by-step walkthrough (each hypervisor has great official 
 
 ## Networking — One Setting That Matters
 
-All VMs should be on the **same virtual network** so they can talk to each other (and Suricata can see their traffic). In VMware, the simplest approach is to set all VMs to **NAT** — they share the host's internet connection and can reach each other.
+All VMs should be on the **same virtual network** so they can talk to each other (and so Suricata can see the traffic aimed at its own VM). In VMware, the simplest approach is to set all VMs to **NAT** — they share the host's internet connection and can reach each other.
 
 Avoid mixing NAT and Bridged adapters across VMs — it can introduce routing issues that are tricky to debug later.
 

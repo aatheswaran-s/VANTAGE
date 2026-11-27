@@ -34,7 +34,7 @@ flowchart TD
             ATK["Attack Simulation"]
         end
 
-        NET["VMware VMnet — Host-Only Network"]
+        NET["VMware NAT network"]
 
         WA1 --> NET
         WA2 --> NET
@@ -73,11 +73,11 @@ The central brain of the lab. Runs the Wazuh manager, which receives logs forwar
 | RAM Allocated | 3 GB |
 | Role | Wazuh Agent + Suricata IDS |
 
-Serves a dual purpose. The Wazuh agent collects host-level events — file changes, authentication attempts, command execution — and forwards them to the Wazuh server. Suricata runs alongside it in passive sniffing mode, monitoring all inter-VM network traffic on the VMware VMnet switch and writing alerts to `eve.json`, which the Wazuh agent then forwards to the manager.
+Serves a dual purpose. The Wazuh agent collects host-level events — file changes, authentication attempts, command execution — and forwards them to the Wazuh server. Suricata runs alongside it in passive sniffing mode, monitoring the traffic to and from this VM on its VMware NAT interface and writing alerts to `eve.json`, which the Wazuh agent then forwards to the manager.
 
-Suricata is placed on this VM specifically because it sits on the virtual switch shared by all VMs, giving it full visibility into traffic across the entire lab network without needing to be installed on every machine.
+Suricata is placed on this VM because it already runs the Wazuh agent that forwards `eve.json`, and the lab's RAM budget rules out running it on every VM. It sees the traffic to and from this VM, not traffic between the other VMs.
 
-Network interface: `ens33` — the VMware VMnet Host-Only adapter Suricata binds to for packet capture.
+Network interface: `ens33` — the VMware NAT adapter Suricata binds to for packet capture.
 
 ---
 
@@ -107,7 +107,7 @@ Used exclusively to simulate attacks against the other VMs — port scans, brute
 
 ## Network Layout
 
-All VMs are connected on a VMware VMnet Host-Only network, placing them on the same virtual switch while keeping the lab isolated from external networks. This allows inter-VM communication for attack simulation and ensures Suricata can passively sniff all traffic from a single vantage point on the Ubuntu Linux VM.
+All VMs are connected on a VMware NAT (network address translation) network: one private virtual network behind the host. The VMs can reach each other and the internet, but nothing outside can start a connection to them. This allows inter-VM communication for attack simulation. Suricata on the Ubuntu Linux VM sees the traffic to and from that VM.
 
 | VM | Interface | Role on the network |
 |---|---|---|

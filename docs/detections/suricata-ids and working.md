@@ -12,10 +12,10 @@ In this lab, Suricata runs on the **Ubuntu Linux VM** and forwards alerts to the
 
 A common question is: why not install Suricata on every VM?
 
-The answer is that Suricata only needs to be installed **once**, on a VM that sits on the shared virtual network. In this lab, all VMs (Ubuntu, Windows 10, Kali) are connected to the same VMware virtual switch. When Kali launches an attack against any other VM, that traffic passes through the virtual network — and Suricata on Ubuntu, listening on its network interface, can see all of it.
+The answer is that RAM is limited, so Suricata runs **once**, on the Ubuntu VM that already has a Wazuh agent. All VMs (Ubuntu, Windows 10, Kali) share one VMware NAT (network address translation) network. A VM on a virtual switch only receives traffic addressed to it, so Suricata on Ubuntu, listening on its network interface, sees the traffic to and from the Ubuntu VM, for example Kali's attacks against it. It does not see traffic between the other VMs; for those, the Wazuh agents on the VMs are the detection source.
 
 Installing Suricata on every VM would be:
-- Redundant — one instance already covers the full virtual network
+- Costly — each instance needs its own RAM and configuration on a lab with a fixed RAM budget
 - Wasteful — Suricata consumes ~540MB RAM per instance
 - Harder to manage — rules and configs would need to be maintained in multiple places
 
@@ -25,7 +25,7 @@ The Ubuntu VM was chosen specifically because it already runs a Wazuh agent, mea
 
 | Tool | VM | What it detects |
 |---|---|---|
-| Suricata | Ubuntu Linux | Network-level attacks across all VMs |
+| Suricata | Ubuntu Linux | Network-level attacks on the Ubuntu VM |
 | Wazuh agent | Ubuntu Linux | Host-level events on Ubuntu |
 | Wazuh agent | Windows 10 | Host-level events on Windows |
 | Sysmon (planned) | Windows 10 | Enriched process/command telemetry |

@@ -25,8 +25,8 @@ flowchart TD
             WA2["Wazuh Agent\n+ Sysmon"]
         end
 
-        WA1 -- "VMware VMnet (Host-Only)" --> WM
-        WA2 -- "VMware VMnet (Host-Only)" --> WM
+        WA1 -- "VMware NAT network" --> WM
+        WA2 -- "VMware NAT network" --> WM
     end
 ```
 
@@ -47,7 +47,7 @@ The Ubuntu Server VM was created in VMware Workstation Pro with the following co
 - **OS:** Ubuntu Server 22.04 LTS (no desktop environment — server only)
 - **RAM:** 4 GB (Wazuh indexer is memory-hungry; below 4 GB it will struggle to start)
 - **Storage:** 50 GB dynamically allocated
-- **Network:** VMware VMnet Host-Only (same subnet as all other VMs so agents can reach the manager IP)
+- **Network:** VMware NAT (same subnet as all other VMs so agents can reach the manager IP)
 - **CPU:** 2 cores minimum
 
 > Ubuntu Server was chosen over Ubuntu Desktop intentionally — no GUI overhead, lower RAM consumption, and closer to how a real SIEM server would be deployed.
@@ -206,7 +206,7 @@ You'll need this IP to configure agents and to access the dashboard from the hos
 ip a
 ```
 
-Look for the IP on the `ens33` interface (VMware VMnet Host-Only) — it'll be in the `192.168.x.x` range.
+Look for the IP on the `ens33` interface (VMware NAT) — it'll be in the `192.168.x.x` range.
 
 ---
 
@@ -239,7 +239,7 @@ You'll land on the Wazuh overview dashboard. At this point it shows no agents �
 
 ## Agent Enrollment — Ubuntu Linux VM
 
-This VM runs both the Wazuh agent and Suricata IDS. Network interface is `ens33` on the VMware VMnet Host-Only network.
+This VM runs both the Wazuh agent and Suricata IDS. Network interface is `ens33` on the VMware NAT network.
 
 ### Install the Wazuh Agent
 
@@ -440,6 +440,6 @@ sudo systemctl restart wazuh-dashboard
 
 ## Notes
 
-- VMware Workstation Pro is the hypervisor for this lab. All VMs share a VMnet Host-Only virtual network — this is what gives agents a routable path to the manager IP and gives Suricata full visibility into inter-VM traffic.
+- VMware Workstation Pro is the hypervisor for this lab. All VMs share a VMware NAT (network address translation) virtual network — this is what gives agents a routable path to the manager IP. Suricata on the Ubuntu VM sees the traffic to and from that VM.
 - Only one agent VM runs at a time alongside the Wazuh server and Kali — host RAM constraint on a 16 GB machine. Both agents remain enrolled in Wazuh even when their VM is offline; they show as `Disconnected` rather than disappearing from the agents list.
 - The Wazuh indexer (OpenSearch) is the most resource-intensive component. If the host is RAM-constrained, the indexer is the first thing to suffer — monitor its status after any RAM allocation changes.

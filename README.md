@@ -18,7 +18,7 @@ A Kali Linux VM acts as the adversary. It sits on the same virtual network as th
 
 The defender side is built around **Wazuh**, an open-source SIEM that acts as the brain of the operation. Two endpoint VMs — an Ubuntu Linux machine and a Windows 10 machine — run Wazuh agents that continuously ship logs, system events, and file changes to a central Wazuh manager running on a dedicated Ubuntu Server VM. The manager ingests all of this, runs it through detection rules, and raises alerts when something looks malicious.
 
-On top of host-level telemetry, **Suricata** — a network intrusion detection system — runs on the Ubuntu Linux VM and passively monitors all traffic flowing across the virtual network. Because this VM sits on the same virtual switch as every other machine in the lab, Suricata sees traffic between all of them. Its alerts are forwarded into Wazuh, giving the SIEM both host-level and network-level visibility at the same time.
+On top of host-level telemetry, **Suricata** — a network intrusion detection system — runs on the Ubuntu Linux VM and passively monitors the traffic to and from that VM on its network interface. A VM on a virtual switch only receives traffic addressed to it, so Suricata does not see traffic between the other VMs; those are covered by their own Wazuh agents. Its alerts are forwarded into Wazuh, giving the SIEM both host-level and network-level visibility for the Ubuntu VM.
 
 **Sysmon** runs on the Windows 10 VM to fill a gap that standard Windows event logs leave open. Where Windows logs tell you *that* something happened, Sysmon tells you *how* — capturing process trees, parent-child relationships, network connections spawned by specific processes, and hashed executables. This is the kind of telemetry that makes Windows incidents actually investigable.
 
@@ -26,7 +26,7 @@ On top of host-level telemetry, **Suricata** — a network intrusion detection s
 
 ### The End-to-End Flow
 
-An attack originates on the Kali VM → network traffic hits Suricata, which raises a network-level alert → the targeted endpoint's Wazuh agent picks up the host-level activity (failed logins, suspicious commands, file changes) → both streams flow into the Wazuh manager → correlated alerts appear in the dashboard → Active Response can automatically block the attacker's IP.
+An attack originates on the Kali VM → network traffic aimed at the Ubuntu VM hits Suricata, which can raise a network-level alert → the targeted endpoint's Wazuh agent picks up the host-level activity (failed logins, suspicious commands, file changes) → both streams flow into the Wazuh manager → correlated alerts appear in the dashboard → Active Response can automatically block the attacker's IP.
 
 Everything is self-hosted, self-configured, and tested against real simulated attacks — not a pre-built lab environment.
 

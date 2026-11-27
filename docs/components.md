@@ -11,7 +11,7 @@
 
 ![Architecture Diagram](../assets/SOC_ARCHITECTURE_DIAGRAM_.png)
 
-The lab is a single-host, multi-VM environment running on Windows 11 via VMware Workstation Pro. All VMs share a virtual network (VMnet). The Ubuntu Server VM is the SIEM core — it receives logs from all enrolled agents, runs detection rules, and surfaces alerts on a web dashboard. The Ubuntu Linux VM is the most data-rich node: it runs both a Wazuh agent and Suricata, which passively sniffs all inter-VM traffic on the shared virtual switch. The Windows 10 VM adds Windows-specific telemetry, with Sysmon installed and integrated. Kali Linux is the red-team node that generates real attack traffic for the detection stack to catch.
+The lab is a single-host, multi-VM environment running on Windows 11 via VMware Workstation Pro. All VMs share a private virtual network (VMware NAT, network address translation). The Ubuntu Server VM is the SIEM core — it receives logs from all enrolled agents, runs detection rules, and surfaces alerts on a web dashboard. The Ubuntu Linux VM is the most data-rich node: it runs both a Wazuh agent and Suricata, which passively inspects the traffic to and from that VM. The Windows 10 VM adds Windows-specific telemetry, with Sysmon installed and integrated. Kali Linux is the red-team node that generates real attack traffic for the detection stack to catch.
 
 ---
 
@@ -37,7 +37,7 @@ The lab maps cleanly to five layers. Data flows upward (raw events → alerts); 
 
 ```mermaid
 flowchart TB
-      L1["LAYER 1 - INFRASTRUCTURE\nVMware Workstation Pro on Windows 11 Host\nVMnet host-only network\nStatic IPs, VM snapshots, RAM resource limits"]
+      L1["LAYER 1 - INFRASTRUCTURE\nVMware Workstation Pro on Windows 11 Host\nVMware NAT network\nStatic IPs, VM snapshots, RAM resource limits"]
       L2["LAYER 2 - HOST & NETWORK TELEMETRY\nSuricata network IDS\nSysmon\nLinux audit/auth logs\nFIM module"]
       L3["LAYER 3 - LOG COLLECTION & TRANSPORT\nWazuh Agent (Linux + Windows)\nCollects syslog, auth.log, eve.json, Sysmon events\nEncrypts and forwards to Wazuh Manager"]
       L4["LAYER 4 - DETECTION & CORRELATION\nWazuh Manager rules engine\nDecoders -> rule matching -> alert generation\nCross-source correlation"]
@@ -56,15 +56,15 @@ Each layer is an independent failure domain. If Suricata stops writing to `eve.j
 
 VMware Workstation Pro is the Type-2 hypervisor running directly on the Windows 11 host. It manages all four VMs, their virtual hardware, and the VMnet virtual switch that connects them.
 
-**Why VMware over alternatives:** Better network adapter emulation, and snapshot reliability. VMware's VMnet Host-Only networking creates a proper isolated Layer-2 segment where all VMs can see each other and Suricata can sniff all inter-VM traffic.
+**Why VMware over alternatives:** Better network adapter emulation, and snapshot reliability. VMware's NAT (network address translation) networking puts all VMs on one private virtual network, where they can reach each other and, through the host, the internet. Suricata on the Ubuntu VM sees the traffic to and from that VM, not the traffic between the other VMs.
 
 **Key config decisions:**
 
-- **Network adapter mode:** VMnet Host-Only — creates an isolated switch; VMs can reach each other but not the external internet directly. Internet access goes through a separate NAT adapter where needed.
-- **Ubuntu Linux VM interface:** the host-only capture interface — the interface Suricata binds to for passive traffic capture.
+- **Network adapter mode:** NAT (network address translation) — all VMs sit on one private virtual network behind the host. They can reach each other and the internet, but nothing outside can start a connection to them.
+- **Ubuntu Linux VM interface:** the capture interface — the interface Suricata binds to for passive traffic capture.
 - **RAM strategy:** Only one agent VM runs at a time alongside the Wazuh server and Kali, to avoid thrashing the host. Ubuntu Linux VM and Windows 10 VM are swapped depending on what's being tested.
 
-VMware is the substrate. Every other component runs inside a VM it manages. The VMnet switch it creates is the medium Suricata sniffs.
+VMware is the substrate. Every other component runs inside a VM it manages. The virtual network it creates is what Suricata's interface is attached to.
 
 ---
 
@@ -106,7 +106,7 @@ This is also where the VirusTotal integration block lives, and where active resp
 A lightweight daemon installed on each monitored endpoint. It tails log files, runs FIM checks, and forwards everything to the Wazuh Manager over an encrypted channel.
 
 **Instances running:**
-- Ubuntu Linux VM — enrolled, host-only capture interface
+- Ubuntu Linux VM — enrolled, capture interface
 - Windows 10 VM — enrolled, Sysmon integrated
 
 **What each agent collects:**
@@ -133,20 +133,20 @@ Suricata is an open-source network intrusion detection system. It inspects packe
 
 **Version:** Suricata 7.0.3  
 **VM:** Ubuntu Linux VM  
-**Interface:** `ens33` — VMware VMnet Host-Only adapter  
+**Interface:** `ens33` — VMware NAT adapter  
 **Output:** `/var/log/suricata/eve.json`
 
 **Why Suricata runs on the Ubuntu Linux VM, not a separate VM:**
 
-The Ubuntu Linux VM sits on the VMnet switch with a host-only capture interface that can see all inter-VM traffic. Running Suricata here means it passively sniffs traffic from every VM — Kali's attacks, the Windows 10 VM's responses, the manager's own traffic — without consuming an additional VM slot or requiring extra plumbing. The Wazuh agent is already co-located on the same VM, so `eve.json` gets forwarded through the existing pipeline automatically.
+Suricata runs on the Ubuntu Linux VM and passively inspects the traffic to and from that VM's interface (`ens33`), such as Kali's attacks against it. Traffic between other VMs is not visible to it. It runs here without consuming an additional VM slot or requiring extra plumbing. The Wazuh agent is already co-located on the same VM, so `eve.json` gets forwarded through the existing pipeline automatically.
 
-**One Suricata instance covers the whole lab.** No need to install Suricata on every VM.
+**One Suricata instance watches the Ubuntu VM's traffic.** Detection on the other VMs comes from their Wazuh agents.
 
 **How Suricata feeds Wazuh:**
 
 ```mermaid
 flowchart TD
-    A[Network traffic on VMnet switch] --> B[Suricata sniffs the host-only interface]
+    A[Network traffic to and from the Ubuntu VM] --> B[Suricata sniffs ens33]
     B --> C[Packet matches an ET signature rule]
     C --> D[Writes structured JSON to /var/log/suricata/eve.json]
     D --> E[Wazuh Agent tails eve.json]
@@ -222,7 +222,7 @@ E -->|1+ detections| G[New alert generated\nVirusTotal: file flagged as maliciou
 
 ### Kali Linux — Attack Simulation
 
-Kali is a Debian-based penetration testing distribution used as the red-team node. It sits on the same VMnet switch as everything else, so its traffic is visible to Suricata and its host-level actions are detectable by Wazuh agents on the target VMs.
+Kali is a Debian-based penetration testing distribution used as the red-team node. It sits on the same virtual network as everything else. Its traffic is visible to Suricata when it targets the Ubuntu VM, and its host-level actions are detectable by Wazuh agents on the target VMs.
 
 **VM:** Kali Linux VM
 
@@ -236,7 +236,7 @@ Kali is a Debian-based penetration testing distribution used as the red-team nod
 | Malicious Command Detection | Run known-bad patterns — e.g., `nc -e /bin/bash` |
 | Custom Rules | Trigger patterns written specifically to match custom Wazuh rules |
 
-Kali's position on the VMnet switch means Suricata sees all its traffic without any additional routing or port mirroring setup.
+Suricata sees Kali's traffic when it is aimed at the Ubuntu VM, with no additional routing or port mirroring setup. Attacks on other VMs are not visible to it.
 
 ---
 
@@ -284,7 +284,7 @@ The most complex data path in the lab — crosses two systems before producing a
 
 ```mermaid
 flowchart TD
-    A[Kali runs a scan across VMnet] --> B[Suricata sniffs the host-only interface]
+    A[Kali runs a scan against the Ubuntu VM] --> B[Suricata sniffs ens33]
     B --> C[Packet matches ET rule]
     C --> D[Writes alert to /var/log/suricata/eve.json]
     D --> E[Wazuh Agent tails eve.json]
@@ -346,7 +346,7 @@ How each component relates to every other — what it feeds, what feeds it, and 
 
 **VirusTotal** is the only external component. The manager calls out to it over HTTPS; no inbound connection to the lab is required.
 
-**Kali Linux** generates the attack traffic that all detection components are tuned to catch. Its traffic is visible to Suricata on the shared VMnet switch, and its host-level actions on targeted VMs are caught by the Wazuh agents there.
+**Kali Linux** generates the attack traffic that all detection components are tuned to catch. Its traffic is visible to Suricata when it targets the Ubuntu VM, and its host-level actions on targeted VMs are caught by the Wazuh agents there.
 
 ---
 
@@ -359,13 +359,13 @@ graph TD
             V --> L[Ubuntu Linux VM\nWazuh Agent + Suricata]
             V --> W[Windows 10 VM\nWazuh Agent + Sysmon]
             V --> K[Kali Linux VM\nAttack Simulation]
-            V --> N[VMnet host-only network]
+            V --> N[VMware NAT network]
             L --> N
             W --> N
             K --> N
 ```
 
-**Why this topology works for Suricata:** In VMware's Host-Only network, all VMs share the same Layer-2 segment (VMnet). Suricata monitors all inter-VM traffic from a single vantage point on the Ubuntu Linux VM. No port mirroring, no dedicated sensor VM needed.
+**What this topology gives Suricata:** In VMware's NAT network, all VMs share one private virtual network. Suricata on the Ubuntu Linux VM sees the traffic to and from that VM. It does not see traffic between the other VMs (that would need promiscuous mode or a port mirror), so the other VMs rely on their Wazuh agents.
 
 ---
 
@@ -420,7 +420,7 @@ Critical settings in `suricata.yaml`:
 
 ```yaml
 af-packet:
-      - interface: <host-only-interface>
+      - interface: <capture-interface>
 
 community-id: true
 
@@ -461,10 +461,10 @@ Channel block added to ossec.conf:
 Every architectural choice in the lab, with the reasoning behind it recorded so it's not lost.
 
 **Run Suricata on the Ubuntu Linux VM, not a dedicated VM**  
-Saves a VM slot and RAM. The Ubuntu Linux VM is already on the VMnet switch; the Wazuh agent is already there to forward `eve.json`. No extra plumbing needed. A dedicated IDS VM would add overhead without adding capability in a single-subnet lab.
+Saves a VM slot and RAM. The Ubuntu Linux VM already runs the Wazuh agent that forwards `eve.json`. No extra plumbing needed. A dedicated IDS VM would add overhead this lab's RAM budget can't spare.
 
-**One Suricata instance covers the entire lab**  
-Running Suricata on every VM would be redundant and wasteful.
+**One Suricata instance, on the VM that already has a Wazuh agent**  
+Running Suricata on every VM would cost RAM this lab doesn't have; the other VMs are covered by their Wazuh agents.
 
 **Wazuh as the SIEM**  
 Wazuh bundles agent, manager, rule engine, OpenSearch index, and dashboard in a single deployable unit. It's free and open source, maintained actively, ships with 3000+ built-in rules (MITRE ATT&CK mapped), and is designed for exactly this kind of small-scale deployment. Splunk and full ELK require significantly more configuration to reach the same baseline.
