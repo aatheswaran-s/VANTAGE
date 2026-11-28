@@ -2,6 +2,8 @@
 
 A personal Security Operations Center (SOC) home lab built on VMware Workstation Pro, designed to simulate real-world threat detection, log analysis, and incident response workflows. This project demonstrates hands-on experience with industry-standard open-source security tools across a self-configured multi-VM environment.
 
+**Case study:** [the full write-up: the problem, the setup, an SSH brute-force run, what broke and what I learned](https://aatheswaran.vercel.app/cases/vantage)
+
 ---
 
 ## 🎯 What This Project Is About
